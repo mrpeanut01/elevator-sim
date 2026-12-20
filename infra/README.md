@@ -336,6 +336,14 @@ hours (`infra/litestream.yml`) on locally redundant storage, which is roughly a 
 generations at about half the price per call. That is arithmetic on another deployment's bill, so
 read this row as a forecast until the first invoice after the cutover replaces it.
 
+### While the server is shut down
+
+The app and its PostgreSQL server were stopped on 2026-12-20. Azure starts a stopped flexible server
+again after 7 days, so `.github/workflows/keep-database-stopped.yml` looks once a day and stops it
+again, but only while the Container App is itself stopped. To bring the server back, start the
+database, then the app; the job then leaves both alone. The database's storage still bills while it
+is stopped.
+
 ### There is no budget alert here, deliberately
 
 An Azure budget notifies and does not cap, and the previous template's § 6 said so correctly in one
