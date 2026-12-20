@@ -1,0 +1,67 @@
+# Keep the mothballed PostgreSQL server stopped.
+#
+# The app and its database were stopped on 2026-12-20 to save money. Azure starts a stopped flexible
+# server again by itself after 7 days, and it then bills about $13 a month. This job looks once a day
+# and stops it again.
+#
+# It only acts while the Container App is itself Stopped. Start the app and this job leaves the
+# database alone, so bringing the server back (database first, then app) needs no change here.
+#
+# It signs in as the identity `deploy-server.yml` uses, through the `server-production` environment,
+# which deploys from `main` only. No secret is stored. To remove it, delete this file, or run
+# `gh workflow disable keep-database-stopped.yml`.
+name: Keep database stopped
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keep-database-stopped
+  cancel-in-progress: false
+
+jobs:
+  stop:
+    name: stop the database if Azure restarted it
+    if: vars.AZURE_SERVER_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      actions: write
+    environment: server-production
+    env:
+      RG: ${{ vars.AZURE_SERVER_RESOURCE_GROUP || 'elevator-sim' }}
+      APP: elevsim-app
+      SERVER: elevsim-pg-6nrg7rsi2tnca
+    steps:
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_SERVER_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Stop the server if it is running and the app is not
+        run: |
+          set -euo pipefail
+          app=$(az resource show -g "$RG" -n "$APP" --resource-type Microsoft.App/containerApps \
+            --api-version 2024-03-01 --query properties.runningStatus -o tsv)
+          state=$(az postgres flexible-server show -g "$RG" -n "$SERVER" --query state -o tsv)
+          echo "app: $app, database: $state"
+          if [ "$app" != "Stopped" ]; then
+            echo "::notice::the app is '$app', not Stopped, so the database is left alone"
+          elif [ "$state" = "Ready" ]; then
+            az postgres flexible-server stop -g "$RG" -n "$SERVER"
+            echo "::notice::Azure had restarted the database; stopped it again"
+          else
+            echo "::notice::the database is '$state', nothing to stop"
+          fi
+
+      # GitHub turns off schedules in a public repository after 60 days without activity, and this
+      # one is mothballed. Enabling the workflow again through the API is meant to restart that clock.
+      - name: Keep the schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keep-database-stopped.yml/enable"
