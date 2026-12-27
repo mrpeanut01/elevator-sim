@@ -51,7 +51,7 @@ RUN npm run build:web -w @elevator-sim/viz
 # Fetched in a throwaway stage because the runtime image has no downloader, and checked against the
 # SHA-256 of each release asset, which Litestream does not publish itself: both were taken from the
 # v0.3.13 assets on 2026-11-11. 0.3.13 is the version crop-card runs in production.
-FROM alpine:3.20 AS litestream
+FROM alpine:3.24 AS litestream
 ARG TARGETARCH=amd64
 ARG LITESTREAM_VERSION=0.3.13
 RUN case "$TARGETARCH" in \
